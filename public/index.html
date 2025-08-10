@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OLX.ba Search</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 24px; }
+    header { margin-bottom: 16px; }
+    form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: end; }
+    label { display: block; font-size: 12px; opacity: 0.8; margin-bottom: 4px; }
+    input, select, button { padding: 10px; font-size: 14px; width: 100%; box-sizing: border-box; }
+    button { cursor: pointer; }
+    #results { margin-top: 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+    .card { border: 1px solid rgba(0,0,0,0.12); border-radius: 8px; padding: 12px; display: flex; gap: 12px; background: rgba(255,255,255,0.04); }
+    .thumb { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; background: #f0f0f0; }
+    .meta { flex: 1; min-width: 0; }
+    .title { font-weight: 600; margin: 0 0 6px; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .price { margin: 0; font-weight: 700; }
+    .desc { margin: 6px 0 0; font-size: 13px; opacity: 0.9; max-height: 3.2em; overflow: hidden; }
+    .badge { display: inline-block; padding: 2px 6px; font-size: 12px; border-radius: 999px; border: 1px solid rgba(0,0,0,0.12); margin-right: 6px; opacity: 0.8; }
+    .actions { margin-top: 8px; }
+    .actions a { font-size: 13px; text-decoration: none; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .muted { opacity: 0.7; font-size: 12px; }
+    #error { margin-top: 12px; color: #c00; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>OLX.ba Search</h1>
+    <p class="muted">Search OLX.ba listings. This demo calls a local proxy which forwards filters to the OLX API.</p>
+  </header>
+
+  <form id="search-form">
+    <div>
+      <label for="q">Keyword</label>
+      <input type="text" id="q" name="q" placeholder="e.g. iPhone 13" />
+    </div>
+    <div>
+      <label for="category_id">Category ID</label>
+      <input type="number" id="category_id" name="category_id" min="1" placeholder="e.g. 75" />
+    </div>
+    <div class="row">
+      <div>
+        <label for="price_from">Price From</label>
+        <input type="number" id="price_from" name="price_from" min="0" />
+      </div>
+      <div>
+        <label for="price_to">Price To</label>
+        <input type="number" id="price_to" name="price_to" min="0" />
+      </div>
+    </div>
+    <div>
+      <label for="location_id">Location ID</label>
+      <input type="number" id="location_id" name="location_id" min="1" placeholder="e.g. 1" />
+    </div>
+    <div>
+      <label for="sort">Sort</label>
+      <select id="sort" name="sort">
+        <option value="">Default</option>
+        <option value="price_asc">Price: Low to High</option>
+        <option value="price_desc">Price: High to Low</option>
+        <option value="date_desc">Newest</option>
+      </select>
+    </div>
+    <div class="row">
+      <div>
+        <label for="page">Page</label>
+        <input type="number" id="page" name="page" min="1" value="1" />
+      </div>
+      <div>
+        <label for="per_page">Per Page</label>
+        <input type="number" id="per_page" name="per_page" min="1" max="100" value="20" />
+      </div>
+    </div>
+    <div>
+      <button type="submit">Search</button>
+    </div>
+  </form>
+
+  <div id="error"></div>
+  <div id="results"></div>
+
+  <script>
+    const form = document.getElementById('search-form');
+    const resultsEl = document.getElementById('results');
+    const errorEl = document.getElementById('error');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorEl.textContent = '';
+      resultsEl.innerHTML = '';
+
+      const formData = new FormData(form);
+      const params = new URLSearchParams();
+      for (const [key, value] of formData.entries()) {
+        if (value !== null && value !== undefined && String(value).trim() !== '') {
+          params.set(key, value);
+        }
+      }
+
+      try {
+        const res = await fetch(`/api/search?${params.toString()}`);
+        if (!res.ok) {
+          const errText = await res.text();
+          throw new Error(errText || `Request failed with status ${res.status}`);
+        }
+        const data = await res.json();
+        renderResults(data);
+      } catch (err) {
+        errorEl.textContent = err.message || 'Something went wrong';
+      }
+    });
+
+    function renderResults(data) {
+      const items = Array.isArray(data?.data) ? data.data : (Array.isArray(data) ? data : (Array.isArray(data?.listings) ? data.listings : []));
+      if (!items.length) {
+        resultsEl.innerHTML = '<p class="muted">No results found.</p>';
+        return;
+      }
+
+      const fragment = document.createDocumentFragment();
+      for (const item of items) {
+        const card = document.createElement('div');
+        card.className = 'card';
+
+        const imageUrl = (item.images?.[0]?.url) || item.thumbnail || item.image || '';
+        const title = item.title || item.name || 'Untitled';
+        const price = item.display_price || item.price_text || item.price || '';
+        const description = item.short_description || item.description || '';
+        const url = item.url || item.link || (item.slug ? `https://olx.ba/artikal/${item.slug}` : '');
+
+        const imgEl = document.createElement('img');
+        imgEl.className = 'thumb';
+        if (imageUrl) {
+          imgEl.src = imageUrl;
+          imgEl.alt = title;
+        } else {
+          imgEl.alt = '';
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.innerHTML = `
+          <h3 class="title" title="${escapeHtml(title)}">${escapeHtml(title)}</h3>
+          ${price ? `<p class="price">${escapeHtml(String(price))}</p>` : ''}
+          ${description ? `<p class="desc">${escapeHtml(String(description))}</p>` : ''}
+          <div class="actions">${url ? `<a href="${url}" target="_blank" rel="noopener noreferrer">View on OLX.ba</a>` : ''}</div>
+        `;
+
+        card.appendChild(imgEl);
+        card.appendChild(meta);
+        fragment.appendChild(card);
+      }
+      resultsEl.appendChild(fragment);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+  </script>
+</body>
+</html>
